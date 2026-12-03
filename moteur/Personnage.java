@@ -15,8 +15,21 @@ public final class Personnage extends Objet3D {
 
     public Personnage(String nom, double x, double y, Color couleurTunique,
             double rayonPatrouille) {
+        this(nom, x, y, couleurTunique, rayonPatrouille, 0, 0, Color.WHITE);
+    }
+
+    public Personnage(String nom, double x, double y, Color couleurTunique,
+            double rayonPatrouille, double intensiteLumineuse, double porteeLumineuse) {
+        this(nom, x, y, couleurTunique, rayonPatrouille,
+                intensiteLumineuse, porteeLumineuse, Color.WHITE);
+    }
+
+    public Personnage(String nom, double x, double y, Color couleurTunique,
+            double rayonPatrouille, double intensiteLumineuse,
+            double porteeLumineuse, Color couleurLumiere) {
         super(x, y, 0.52, 0.84, 0,
-                creerSprites(couleurTunique), 7.0);
+                creerSprites(couleurTunique), 7.0, intensiteLumineuse,
+                porteeLumineuse, couleurLumiere);
         if (nom == null || rayonPatrouille < 0
                 || !Double.isFinite(rayonPatrouille)) {
             throw new IllegalArgumentException("Personnage invalide.");

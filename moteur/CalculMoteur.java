@@ -1,10 +1,10 @@
 package moteur;
 
 import java.awt.Color;
-import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -15,33 +15,64 @@ public class CalculMoteur {
     private static final double DISTANCE_MAX = 24.0;
     private static final double LARGEUR_PORTE = 0.14;
     private static final double HAUTEUR_CAMERA = 0.45;
+    private CarteLumiere carteLumiere;
+    private BufferedImage tamponScene;
+    private Graphics2D graphicsTamponScene;
+    private BufferedImage tamponFond;
+    private double[][] profondeurPixels;
+    private int largeurProfondeur;
+    private int hauteurProfondeur;
 
     public void dessiner(Graphics2D g, int largeur, int hauteur, Joueur joueur) {
         if (g == null || joueur == null || largeur <= 0 || hauteur <= 0) {
             return;
         }
+        if (largeur >= 640 && hauteur >= 400) {
+            int largeurInterne = (largeur + 1) / 2;
+            int hauteurInterne = (hauteur + 1) / 2;
+            if (tamponScene == null || tamponScene.getWidth() != largeurInterne
+                    || tamponScene.getHeight() != hauteurInterne) {
+                if (graphicsTamponScene != null) {
+                    graphicsTamponScene.dispose();
+                }
+                tamponScene = new BufferedImage(largeurInterne, hauteurInterne,
+                        BufferedImage.TYPE_INT_RGB);
+                graphicsTamponScene = tamponScene.createGraphics();
+            }
+            dessinerScene(graphicsTamponScene, largeurInterne, hauteurInterne, joueur, 2);
+            Object hints = g.getRenderingHints();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(tamponScene, 0, 0, largeur, hauteur, null);
+            g.setRenderingHints((RenderingHints) hints);
+            return;
+        }
+        dessinerScene(g, largeur, hauteur, joueur, 1);
+    }
+
+    private void dessinerScene(Graphics2D g, int largeur, int hauteur, Joueur joueur,
+            int facteurAffichage) {
         Room salleJoueur = joueur.getSalle();
         int horizon = hauteur / 2;
-        Color plafond = salleJoueur.getCouleurPlafond();
-        Color sol = salleJoueur.getCouleurSol();
-        if (hauteur < 2) {
-            g.setColor(plafond);
-            g.fillRect(0, 0, largeur, hauteur);
-        } else {
-            g.setPaint(new GradientPaint(0, 0, assombrir(plafond, 0.58),
-                    0, horizon, plafond));
-            g.fillRect(0, 0, largeur, horizon);
-            g.setPaint(new GradientPaint(0, horizon, sol,
-                    0, hauteur, assombrir(sol, 0.48)));
-            g.fillRect(0, horizon, largeur, hauteur - horizon);
-        }
-
         double correction = Math.tan(CHAMP_VISION / 2);
         double focale = largeur / (2.0 * correction);
+        World monde = joueur.getMonde();
+        if (carteLumiere == null || !carteLumiere.convientA(monde)) {
+            carteLumiere = new CarteLumiere(monde);
+        } else {
+            carteLumiere.actualiser();
+        }
+        CarteLumiere lumiere = carteLumiere;
+        dessinerFondEclaire(g, largeur, hauteur, joueur, focale, lumiere);
         double[] correctionsPoisson = new double[largeur];
-        double[][] profondeurPixels = new double[largeur][hauteur];
-        for (int x = 0; x < largeur; x++) {
-            java.util.Arrays.fill(profondeurPixels[x], Double.POSITIVE_INFINITY);
+        if (profondeurPixels == null || largeurProfondeur != largeur
+                || hauteurProfondeur != hauteur) {
+            profondeurPixels = new double[largeur][hauteur];
+            largeurProfondeur = largeur;
+            hauteurProfondeur = hauteur;
+        }
+        for (double[] colonne : profondeurPixels) {
+            java.util.Arrays.fill(colonne, Double.POSITIVE_INFINITY);
         }
         List<List<Passage>> cadresParColonne = new ArrayList<List<Passage>>(largeur);
         for (int x = 0; x < largeur; x++) {
@@ -50,14 +81,13 @@ public class CalculMoteur {
             ResultatRayon impact = lancerRayon(joueur.getMonde(), salleJoueur,
                     joueur.getX(), joueur.getY(), Math.cos(angle), Math.sin(angle));
             double cosinus = Math.cos(angle - joueur.getAngle());
-            dessinerImpact(g, x, hauteur, impact, cosinus, focale);
+            dessinerImpact(g, x, hauteur, impact, cosinus, focale, lumiere);
             if (impact.touche) {
                 enregistrerProfondeurMur(profondeurPixels[x], hauteur, impact, cosinus, focale);
             }
             correctionsPoisson[x] = cosinus;
             cadresParColonne.add(impact.passages);
         }
-
         // Les cadres appartiennent a la geometrie statique: ils doivent etre traces
         // et inscrits dans le Z-buffer avant les sprites.
         for (int x = 0; x < largeur; x++) {
@@ -65,17 +95,116 @@ public class CalculMoteur {
             for (int i = passages.size() - 1; i >= 0; i--) {
                 Passage passage = passages.get(i);
                 dessinerCadreOuvert(g, x, hauteur, passage.distance,
-                    passage.hauteur, correctionsPoisson[x], focale, profondeurPixels[x]);
+                    passage.hauteur, correctionsPoisson[x], focale, profondeurPixels[x],
+                    lumiere.obtenirSurSurface(passage.x, passage.y));
             }
         }
-        dessinerObjets(g, largeur, hauteur, joueur, profondeurPixels, focale);
+        dessinerObjets(g, largeur, hauteur, joueur, profondeurPixels, focale, lumiere);
 
-        dessinerMiniCarte(g, joueur);
+        dessinerMiniCarte(g, joueur, facteurAffichage);
         dessinerInterface(g, largeur, hauteur, joueur);
     }
 
+    private void dessinerFondEclaire(Graphics2D g, int largeur, int hauteur, Joueur joueur,
+            double focale, CarteLumiere lumiere) {
+        int largeurFond = Math.max(1, (largeur + 11) / 12);
+        int hauteurFond = Math.max(1, (hauteur + 11) / 12);
+        double echelleY = (double) hauteur / hauteurFond;
+        double focaleFond = focale / echelleY;
+        if (tamponFond == null || tamponFond.getWidth() != largeurFond
+                || tamponFond.getHeight() != hauteurFond) {
+            tamponFond = new BufferedImage(largeurFond, hauteurFond, BufferedImage.TYPE_INT_RGB);
+        }
+        BufferedImage fond = tamponFond;
+        int[] pixels = ((DataBufferInt) fond.getRaster().getDataBuffer()).getData();
+        int horizon = hauteurFond / 2;
+        double correction = Math.tan(CHAMP_VISION / 2);
+        World monde = joueur.getMonde();
+        Room salleJoueur = joueur.getSalle();
+
+        for (int x = 0; x < largeurFond; x++) {
+            double cameraX = 2.0 * (x + 0.5) / largeurFond - 1.0;
+            double angle = joueur.getAngle() + Math.atan(cameraX * correction);
+            double directionX = Math.cos(angle);
+            double directionY = Math.sin(angle);
+            for (int y = 0; y < hauteurFond; y++) {
+                if (y == horizon) {
+                    pixels[y * largeurFond + x] = eclairerRgb(
+                            salleJoueur.getCouleurSol(),
+                            lumiere.obtenir(joueur.getX(), joueur.getY()));
+                    continue;
+                }
+                boolean plafond = y < horizon;
+                Room salleSurface = salleJoueur;
+                double distance;
+                double pointX;
+                double pointY;
+                if (plafond) {
+                    double hauteurPlafond = salleSurface.getHauteurPlafond();
+                    distance = (hauteurPlafond - HAUTEUR_CAMERA) * focaleFond
+                            / (horizon - y);
+                    pointX = joueur.getX() + directionX * distance;
+                    pointY = joueur.getY() + directionY * distance;
+                    Room salleRayon = monde.getSalleA(pointX, pointY, salleSurface);
+                    if (salleRayon != salleSurface) {
+                        salleSurface = salleRayon;
+                        distance = (salleSurface.getHauteurPlafond() - HAUTEUR_CAMERA)
+                                * focaleFond / (horizon - y);
+                        pointX = joueur.getX() + directionX * distance;
+                        pointY = joueur.getY() + directionY * distance;
+                    }
+                } else {
+                    distance = HAUTEUR_CAMERA * focaleFond / (y - horizon);
+                    pointX = joueur.getX() + directionX * distance;
+                    pointY = joueur.getY() + directionY * distance;
+                    salleSurface = monde.getSalleA(pointX, pointY, salleSurface);
+                }
+                if (distance > DISTANCE_MAX
+                        || estBloquePourFond(monde, pointX, pointY)) {
+                    continue;
+                }
+                int eclairage = lumiere.obtenir(pointX, pointY);
+                Color couleur = plafond
+                        ? salleSurface.getCouleurPlafond() : salleSurface.getCouleurSol();
+                pixels[y * largeurFond + x] = eclairerRgb(couleur, eclairage);
+            }
+        }
+        RenderingHints hints = g.getRenderingHints();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(fond, 0, 0, largeur, hauteur, null);
+        g.setRenderingHints(hints);
+    }
+
+    private boolean estBloquePourFond(World monde, double x, double y) {
+        int tuile = monde.getTuile((int) Math.floor(x), (int) Math.floor(y));
+        if (tuile == '#') {
+            return true;
+        }
+        if (tuile != 'D') {
+            return false;
+        }
+        Door porte = monde.getPorte((int) Math.floor(x), (int) Math.floor(y));
+        return porte == null || !porte.estOuverte();
+    }
+
+    private Color eclairer(Color couleur, int eclairage) {
+        int rgb = eclairerRgb(couleur, eclairage);
+        int rouge = (rgb >>> 16) & 0xff;
+        int vert = (rgb >>> 8) & 0xff;
+        int bleu = rgb & 0xff;
+        return new Color(rouge, vert, bleu);
+    }
+
+    private int eclairerRgb(Color couleur, int eclairage) {
+        int rouge = couleur.getRed() * ((eclairage >>> 16) & 0xff) / 255;
+        int vert = couleur.getGreen() * ((eclairage >>> 8) & 0xff) / 255;
+        int bleu = couleur.getBlue() * (eclairage & 0xff) / 255;
+        return (rouge << 16) | (vert << 8) | bleu;
+    }
+
     private void dessinerObjets(Graphics2D g, int largeur, int hauteur, Joueur joueur,
-            double[][] profondeurPixels, double focale) {
+            double[][] profondeurPixels, double focale, CarteLumiere lumiere) {
         List<ObjetVisible> objetsVisibles = new ArrayList<ObjetVisible>();
         double cos = Math.cos(joueur.getAngle());
         double sin = Math.sin(joueur.getAngle());
@@ -150,6 +279,9 @@ public class CalculMoteur {
             } finally {
                 sg.dispose();
             }
+            appliquerEclairage(echelle, eclairageObjet(visible.objet, lumiere));
+            int[] pixelsEchelle = ((DataBufferInt) echelle.getRaster()
+                    .getDataBuffer()).getData();
             for (int y = yDebut; y < yFin; y++) {
                 int sy = y - yDebut;
                 int run = -1;
@@ -157,7 +289,7 @@ public class CalculMoteur {
                     int sx = x - xDebut;
                     boolean visiblePixel = false;
                     if (x < xFin) {
-                        int argb = echelle.getRGB(sx, sy);
+                        int argb = pixelsEchelle[sy * w + sx];
                         int alpha = (argb >>> 24) & 0xff;
                         visiblePixel = alpha > 0
                                 && visible.profondeur < profondeurPixels[x][y] - 0.0001;
@@ -174,6 +306,33 @@ public class CalculMoteur {
                     }
                 }
             }
+        }
+    }
+
+    private int eclairageObjet(Objet3D objet, CarteLumiere lumiere) {
+        int eclairage = lumiere.obtenir(objet.getX(), objet.getY());
+        double facteurEmission = Math.min(1.0, objet.getIntensiteLumineuse() * 1.8);
+        int rouge = Math.max((eclairage >>> 16) & 0xff,
+                (int) (objet.getCouleurLumiere().getRed() * facteurEmission));
+        int vert = Math.max((eclairage >>> 8) & 0xff,
+                (int) (objet.getCouleurLumiere().getGreen() * facteurEmission));
+        int bleu = Math.max(eclairage & 0xff,
+                (int) (objet.getCouleurLumiere().getBlue() * facteurEmission));
+        return (rouge << 16) | (vert << 8) | bleu;
+    }
+
+    private void appliquerEclairage(BufferedImage image, int eclairage) {
+        int rougeLumiere = (eclairage >>> 16) & 0xff;
+        int vertLumiere = (eclairage >>> 8) & 0xff;
+        int bleuLumiere = eclairage & 0xff;
+        int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        for (int i = 0; i < pixels.length; i++) {
+            int argb = pixels[i];
+            int alpha = argb & 0xff000000;
+            int rouge = ((argb >>> 16) & 0xff) * rougeLumiere / 255;
+            int vert = ((argb >>> 8) & 0xff) * vertLumiere / 255;
+            int bleu = (argb & 0xff) * bleuLumiere / 255;
+            pixels[i] = alpha | (rouge << 16) | (vert << 8) | bleu;
         }
     }
 
@@ -213,10 +372,11 @@ public class CalculMoteur {
     }
 
     private void dessinerImpact(Graphics2D g, int x, int hauteur, ResultatRayon impact,
-            double correctionPoisson, double focale) {
+            double correctionPoisson, double focale, CarteLumiere lumiere) {
         if (!impact.touche) {
             return;
         }
+        int eclairage = lumiere.obtenirSurSurface(impact.x, impact.y);
         double distanceCorrigee = Math.max(0.08, impact.distance * correctionPoisson);
         double pixelsParUnite = Math.min(hauteur * 4.0, focale / distanceCorrigee);
         int haut = (int) (hauteur / 2.0
@@ -225,18 +385,19 @@ public class CalculMoteur {
         int hauteurMur = Math.max(1, bas - haut);
 
         if (impact.porteFermee) {
-            dessinerPorteFermee(g, x, haut, hauteurMur, impact.textureU, distanceCorrigee);
+            dessinerPorteFermee(g, x, haut, hauteurMur, impact.textureU,
+                    distanceCorrigee, eclairage);
         } else if (impact.jambage) {
             dessinerJambage(g, x, haut, hauteurMur, impact.textureU,
-                    impact.cote, distanceCorrigee);
+                    impact.cote, distanceCorrigee, eclairage);
         } else {
             dessinerMurPierre(g, x, haut, hauteurMur, impact.textureU,
-                    impact.cote, distanceCorrigee);
+                    impact.cote, distanceCorrigee, eclairage);
         }
     }
 
     private void dessinerMurPierre(Graphics2D g, int x, int haut, int hauteurMur,
-            double textureU, int cote, double distance) {
+            double textureU, int cote, double distance, int eclairage) {
         int courses = 4;
         int blocU = (int) Math.floor(textureU * courses);
         double ombre = Math.max(0.28, 1.0 - distance / DISTANCE_MAX);
@@ -251,76 +412,77 @@ public class CalculMoteur {
             double jointsVerticaux = textureU * courses + decalage * 0.5;
             double fraction = jointsVerticaux - Math.floor(jointsVerticaux);
             int variation = Math.floorMod(blocU * 17 + course * 29, 25) - 12;
-            Color pierre = couleurPierre(ombre, variation);
+            Color pierre = couleurPierre(ombre, variation, eclairage);
             g.setColor(pierre);
             g.fillRect(x, y1, 1, Math.max(1, y2 - y1));
 
             if (y1 > haut) {
-                g.setColor(new Color(35, 36, 36));
+                g.setColor(eclairer(new Color(35, 36, 36), eclairage));
                 g.drawLine(x, y1, x, y1);
             }
             if (fraction < 0.045 || fraction > 0.955) {
-                g.setColor(new Color(42, 42, 40));
+                g.setColor(eclairer(new Color(42, 42, 40), eclairage));
                 g.drawLine(x, y1, x, Math.max(y1, y2 - 1));
             }
         }
     }
 
-    private Color couleurPierre(double ombre, int variation) {
+    private Color couleurPierre(double ombre, int variation, int eclairage) {
         int rouge = borner((int) ((96 + variation) * ombre));
         int vert = borner((int) ((101 + variation) * ombre));
         int bleu = borner((int) ((103 + variation) * ombre));
-        return new Color(rouge, vert, bleu);
+        return eclairer(new Color(rouge, vert, bleu), eclairage);
     }
 
     private void dessinerPorteFermee(Graphics2D g, int x, int haut, int hauteurMur,
-            double textureU, double distance) {
+            double textureU, double distance, int eclairage) {
         double ombre = Math.max(0.3, 1.0 - distance / DISTANCE_MAX);
         int planche = (int) Math.floor(textureU * 5);
         int variation = Math.floorMod(planche * 21, 28);
-        g.setColor(new Color(borner((105 + variation) * ombre),
-                borner((61 + variation / 2) * ombre), borner((31 + variation / 3) * ombre)));
+        g.setColor(eclairer(new Color(borner((105 + variation) * ombre),
+                borner((61 + variation / 2) * ombre),
+                borner((31 + variation / 3) * ombre)), eclairage));
         g.fillRect(x, haut, 1, hauteurMur);
 
         double bord = textureU - Math.floor(textureU);
         if (bord < 0.035 || bord > 0.965) {
-            g.setColor(new Color(34, 28, 23));
+            g.setColor(eclairer(new Color(34, 28, 23), eclairage));
             g.drawLine(x, haut, x, haut + hauteurMur);
         }
 
         int[] sangles = { 32, 68 };
         for (int position : sangles) {
             int y = haut + hauteurMur * position / 100;
-            g.setColor(new Color(68, 61, 48));
+            g.setColor(eclairer(new Color(68, 61, 48), eclairage));
             g.drawLine(x, y, x, y + Math.max(1, hauteurMur / 45));
             if (textureU > 0.16 && textureU < 0.22
                     || textureU > 0.78 && textureU < 0.84) {
-                g.setColor(new Color(181, 151, 92));
+                g.setColor(eclairer(new Color(181, 151, 92), eclairage));
                 g.fillRect(x, y, 1, Math.max(1, hauteurMur / 65));
             }
         }
 
         if (textureU > 0.70 && textureU < 0.76) {
             int poigneeY = haut + hauteurMur * 53 / 100;
-            g.setColor(new Color(205, 164, 83));
+            g.setColor(eclairer(new Color(205, 164, 83), eclairage));
             g.fillRect(x, poigneeY, 1, Math.max(2, hauteurMur / 35));
         }
     }
 
     private void dessinerJambage(Graphics2D g, int x, int haut, int hauteurMur,
-            double textureU, int cote, double distance) {
-        dessinerMurPierre(g, x, haut, hauteurMur, textureU, cote, distance);
+            double textureU, int cote, double distance, int eclairage) {
+        dessinerMurPierre(g, x, haut, hauteurMur, textureU, cote, distance, eclairage);
         int bordInterieur = textureU < 0.5
                 ? (int) (hauteurMur * 0.09)
                 : (int) (hauteurMur * 0.91);
         int y = haut + bordInterieur;
-        g.setColor(new Color(38, 31, 25));
+        g.setColor(eclairer(new Color(38, 31, 25), eclairage));
         g.drawLine(x, y, x, Math.min(haut + hauteurMur, y + Math.max(2, hauteurMur / 3)));
     }
 
     private void dessinerCadreOuvert(Graphics2D g, int x, int hauteur,
             double distance, double hauteurPorte, double correctionPoisson,
-            double focale, double[] zColonne) {
+            double focale, double[] zColonne, int eclairage) {
         double distanceCorrigee = Math.max(0.08, distance * correctionPoisson);
         double pixelsParUnite = Math.min(hauteur * 4.0, focale / distanceCorrigee);
         int haut = (int) (hauteur / 2.0
@@ -330,12 +492,14 @@ public class CalculMoteur {
         int seuil = Math.max(1, (int) (hauteurPorte * pixelsParUnite / 35.0));
 
         double ombre = Math.max(0.3, 1.0 - distance / DISTANCE_MAX);
-        g.setColor(new Color(borner(94 * ombre), borner(77 * ombre), borner(54 * ombre)));
+        g.setColor(eclairer(new Color(borner(94 * ombre),
+                borner(77 * ombre), borner(54 * ombre)), eclairage));
         g.fillRect(x, haut, 1, epaisseurLinteau);
         enregistrerSegment(zColonne, haut, haut + epaisseurLinteau, distanceCorrigee);
-        g.setColor(new Color(37, 32, 27));
+        g.setColor(eclairer(new Color(37, 32, 27), eclairage));
         g.drawLine(x, haut + epaisseurLinteau, x, haut + epaisseurLinteau);
-        g.setColor(new Color(borner(101 * ombre), borner(82 * ombre), borner(55 * ombre)));
+        g.setColor(eclairer(new Color(borner(101 * ombre),
+                borner(82 * ombre), borner(55 * ombre)), eclairage));
         g.fillRect(x, bas - seuil, 1, seuil);
         enregistrerSegment(zColonne, bas - seuil, bas, distanceCorrigee);
     }
@@ -369,8 +533,9 @@ public class CalculMoteur {
                     double bord = porte.getAxePassage() == 0
                             ? (directionNormale > 0 ? departX + 1.0 - x : x - departX)
                             : (directionNormale > 0 ? departY + 1.0 - y : y - departY);
-                    passages.add(new Passage(bord / Math.abs(directionNormale),
-                            porte.getHauteurOuverture()));
+                    double distancePorte = bord / Math.abs(directionNormale);
+                    passages.add(new Passage(distancePorte, porte.getHauteurOuverture(),
+                            x + directionX * distancePorte, y + directionY * distancePorte));
                 }
             }
         }
@@ -412,24 +577,25 @@ public class CalculMoteur {
                 salleCourante = monde.getSallePourTuile(caseX, caseY, salleCourante);
                 if (tuile == '#') {
                     return ResultatRayon.mur(distanceImpact, cote, textureU,
-                            salleCourante.getHauteurPlafond(), passages);
+                            salleCourante.getHauteurPlafond(), impactX, impactY, passages);
                 }
                 if (tuile == 'D') {
                     Door porte = monde.getPorte(caseX, caseY);
                     if (porte == null) {
                         return ResultatRayon.mur(distanceImpact, cote, textureU,
-                                salleCourante.getHauteurPlafond(), passages);
+                                salleCourante.getHauteurPlafond(), impactX, impactY, passages);
                     }
                     if (!porte.estOuverte()) {
                         return ResultatRayon.porte(distanceImpact, cote, textureU, false,
-                                porte.getHauteurOuverture(), passages);
+                                porte.getHauteurOuverture(), impactX, impactY, passages);
                     }
                     if (porte.getAxePassage() != cote
                             || textureU < LARGEUR_PORTE || textureU > 1.0 - LARGEUR_PORTE) {
                         return ResultatRayon.porte(distanceImpact, cote, textureU, true,
-                                porte.getHauteurOuverture(), passages);
+                                porte.getHauteurOuverture(), impactX, impactY, passages);
                     }
-                    passages.add(new Passage(distanceImpact, porte.getHauteurOuverture()));
+                    passages.add(new Passage(distanceImpact, porte.getHauteurOuverture(),
+                            impactX, impactY));
                 }
             }
         }
@@ -440,11 +606,14 @@ public class CalculMoteur {
         return valeur - Math.floor(valeur);
     }
 
-    private void dessinerMiniCarte(Graphics2D g, Joueur joueur) {
+    private void dessinerMiniCarte(Graphics2D g, Joueur joueur, int facteurAffichage) {
         World monde = joueur.getMonde();
-        int taille = Math.max(2, Math.min(7,
-                230 / Math.max(monde.getLargeurMonde(), monde.getHauteurMonde())));
-        int marge = 12;
+        int dimensionMonde = Math.max(1,
+                Math.max(monde.getLargeurMonde(), monde.getHauteurMonde()));
+        int taille = Math.max(1, Math.min(7, 120 / (facteurAffichage * dimensionMonde)));
+        int marge = Math.max(4, 8 / facteurAffichage);
+        int demiMarqueur = Math.max(2, (7 + facteurAffichage - 1) / (2 * facteurAffichage));
+        int longueurDirection = Math.max(4, 10 / facteurAffichage);
         int origineX = monde.getOrigineX();
         int origineY = monde.getOrigineY();
         g.setColor(new Color(24, 22, 21, 190));
@@ -471,10 +640,11 @@ public class CalculMoteur {
         int joueurX = marge + (int) ((joueur.getX() - origineX) * taille);
         int joueurY = marge + (int) ((joueur.getY() - origineY) * taille);
         g.setColor(new Color(206, 169, 96));
-        g.fillOval(joueurX - 3, joueurY - 3, 7, 7);
+        g.fillOval(joueurX - demiMarqueur, joueurY - demiMarqueur,
+                demiMarqueur * 2 + 1, demiMarqueur * 2 + 1);
         g.drawLine(joueurX, joueurY,
-                joueurX + (int) (Math.cos(joueur.getAngle()) * 10),
-                joueurY + (int) (Math.sin(joueur.getAngle()) * 10));
+                joueurX + (int) (Math.cos(joueur.getAngle()) * longueurDirection),
+                joueurY + (int) (Math.sin(joueur.getAngle()) * longueurDirection));
     }
 
     private void dessinerInterface(Graphics2D g, int largeur, int hauteur, Joueur joueur) {
@@ -502,10 +672,14 @@ public class CalculMoteur {
     private static final class Passage {
         private final double distance;
         private final double hauteur;
+        private final double x;
+        private final double y;
 
-        private Passage(double distance, double hauteur) {
+        private Passage(double distance, double hauteur, double x, double y) {
             this.distance = distance;
             this.hauteur = hauteur;
+            this.x = x;
+            this.y = y;
         }
     }
 
@@ -536,10 +710,13 @@ public class CalculMoteur {
         private final boolean touche;
         private final boolean porteFermee;
         private final boolean jambage;
+        private final double x;
+        private final double y;
         private final List<Passage> passages;
 
         private ResultatRayon(double distance, int cote, double textureU, double hauteurPlafond,
-                boolean touche, boolean porteFermee, boolean jambage, List<Passage> passages) {
+                boolean touche, boolean porteFermee, boolean jambage,
+                double x, double y, List<Passage> passages) {
             this.distance = distance;
             this.cote = cote;
             this.textureU = textureU;
@@ -547,24 +724,27 @@ public class CalculMoteur {
             this.touche = touche;
             this.porteFermee = porteFermee;
             this.jambage = jambage;
+            this.x = x;
+            this.y = y;
             this.passages = passages;
         }
 
         private static ResultatRayon mur(double distance, int cote, double textureU,
-                double hauteurPlafond, List<Passage> passages) {
+                double hauteurPlafond, double x, double y, List<Passage> passages) {
             return new ResultatRayon(distance, cote, textureU, hauteurPlafond,
-                    true, false, false, passages);
+                    true, false, false, x, y, passages);
         }
 
         private static ResultatRayon porte(double distance, int cote, double textureU,
-                boolean ouverte, double hauteurPlafond, List<Passage> passages) {
+                boolean ouverte, double hauteurPlafond, double x, double y,
+                List<Passage> passages) {
             return new ResultatRayon(distance, cote, textureU, hauteurPlafond,
-                    true, !ouverte, ouverte, passages);
+                    true, !ouverte, ouverte, x, y, passages);
         }
 
         private static ResultatRayon vide(List<Passage> passages) {
             return new ResultatRayon(DISTANCE_MAX, 0, 0, 1.0,
-                    false, false, false, passages);
+                    false, false, false, 0, 0, passages);
         }
     }
 }

@@ -1,5 +1,6 @@
 package moteur;
 
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 
 public class Objet3D {
@@ -8,6 +9,9 @@ public class Objet3D {
     private final double elevation;
     private final BufferedImage[][] animations;
     private final double imagesParSeconde;
+    private double intensiteLumineuse;
+    private double porteeLumineuse;
+    private Color couleurLumiere;
     private double x;
     private double y;
     private double tempsAnimation;
@@ -15,32 +19,85 @@ public class Objet3D {
     private int imageActuelle;
 
     public Objet3D(double x, double y, double largeur, double hauteur, BufferedImage image) {
-        this(x, y, largeur, hauteur, 0, image);
+        this(x, y, largeur, hauteur, 0, image, 0, 0, Color.WHITE);
+    }
+
+    public Objet3D(double x, double y, double largeur, double hauteur,
+            BufferedImage image, double intensiteLumineuse) {
+        this(x, y, largeur, hauteur, 0, image, intensiteLumineuse, 6.0, Color.WHITE);
+    }
+
+    public Objet3D(double x, double y, double largeur, double hauteur,
+            BufferedImage image, double intensiteLumineuse, double porteeLumineuse) {
+        this(x, y, largeur, hauteur, 0, image, intensiteLumineuse,
+                porteeLumineuse, Color.WHITE);
+    }
+
+    public Objet3D(double x, double y, double largeur, double hauteur,
+            BufferedImage image, double intensiteLumineuse,
+            double porteeLumineuse, Color couleurLumiere) {
+        this(x, y, largeur, hauteur, 0, image, intensiteLumineuse,
+                porteeLumineuse, couleurLumiere);
     }
 
     public Objet3D(double x, double y, double largeur, double hauteur,
             double elevation, BufferedImage image) {
-        this(x, y, largeur, hauteur, elevation, new BufferedImage[][] { { image } }, 0);
+        this(x, y, largeur, hauteur, elevation, image, 0, 0, Color.WHITE);
+    }
+
+    public Objet3D(double x, double y, double largeur, double hauteur,
+            double elevation, BufferedImage image, double intensiteLumineuse,
+            double porteeLumineuse, Color couleurLumiere) {
+        this(x, y, largeur, hauteur, elevation,
+                new BufferedImage[][] { { image } }, 0, intensiteLumineuse,
+                porteeLumineuse, couleurLumiere);
     }
 
     public Objet3D(double x, double y, double largeur, double hauteur,
             BufferedImage[] images, double imagesParSeconde) {
-        this(x, y, largeur, hauteur, 0, new BufferedImage[][] { images }, imagesParSeconde);
+        this(x, y, largeur, hauteur, 0, new BufferedImage[][] { images },
+                imagesParSeconde, 0, 0, Color.WHITE);
+    }
+
+    public Objet3D(double x, double y, double largeur, double hauteur,
+            BufferedImage[] images, double imagesParSeconde,
+            double intensiteLumineuse, double porteeLumineuse) {
+        this(x, y, largeur, hauteur, 0, new BufferedImage[][] { images },
+                imagesParSeconde, intensiteLumineuse, porteeLumineuse, Color.WHITE);
+    }
+
+    public Objet3D(double x, double y, double largeur, double hauteur,
+            BufferedImage[] images, double imagesParSeconde,
+            double intensiteLumineuse, double porteeLumineuse, Color couleurLumiere) {
+        this(x, y, largeur, hauteur, 0, new BufferedImage[][] { images },
+                imagesParSeconde, intensiteLumineuse, porteeLumineuse, couleurLumiere);
     }
 
     public Objet3D(double x, double y, double largeur, double hauteur,
             double elevation, BufferedImage[] images, double imagesParSeconde) {
         this(x, y, largeur, hauteur, elevation,
-                new BufferedImage[][] { images }, imagesParSeconde);
+                new BufferedImage[][] { images }, imagesParSeconde, 0, 0, Color.WHITE);
     }
 
     protected Objet3D(double x, double y, double largeur, double hauteur, double elevation,
             BufferedImage[][] animations, double imagesParSeconde) {
+        this(x, y, largeur, hauteur, elevation, animations, imagesParSeconde,
+                0, 0, Color.WHITE);
+    }
+
+    protected Objet3D(double x, double y, double largeur, double hauteur, double elevation,
+            BufferedImage[][] animations, double imagesParSeconde,
+            double intensiteLumineuse, double porteeLumineuse, Color couleurLumiere) {
         if (largeur <= 0 || hauteur <= 0 || animations == null || animations.length == 0
                 || !Double.isFinite(x) || !Double.isFinite(y)
                 || !Double.isFinite(largeur) || !Double.isFinite(hauteur)
                 || !Double.isFinite(elevation) || imagesParSeconde < 0
-                || !Double.isFinite(imagesParSeconde)) {
+                || !Double.isFinite(imagesParSeconde)
+                || !Double.isFinite(intensiteLumineuse) || intensiteLumineuse < 0
+                || intensiteLumineuse > 1 || !Double.isFinite(porteeLumineuse)
+                || porteeLumineuse < 0
+                || (intensiteLumineuse > 0 && (porteeLumineuse == 0
+                        || couleurLumiere == null))) {
             throw new IllegalArgumentException("Dimensions, position ou animation invalides.");
         }
         for (BufferedImage[] animation : animations) {
@@ -60,11 +117,19 @@ public class Objet3D {
         this.elevation = elevation;
         this.animations = animations;
         this.imagesParSeconde = imagesParSeconde;
+        this.intensiteLumineuse = intensiteLumineuse;
+        this.porteeLumineuse = porteeLumineuse;
+        this.couleurLumiere = couleurLumiere == null ? Color.WHITE : couleurLumiere;
     }
 
     public static Objet3D torche(double x, double y) {
+        return torche(x, y, 1.0);
+    }
+
+    public static Objet3D torche(double x, double y, double intensiteLumineuse) {
         return new Objet3D(x, y, 0.32, 0.78,
-                SpriteProcedural.creerTorche(), 9.0);
+                SpriteProcedural.creerTorche(), 9.0, intensiteLumineuse, 6.0,
+                new Color(255, 190, 118));
     }
 
     public static Objet3D caisse(double x, double y) {
@@ -92,6 +157,18 @@ public class Objet3D {
         return elevation;
     }
 
+    public double getIntensiteLumineuse() {
+        return intensiteLumineuse;
+    }
+
+    public double getPorteeLumineuse() {
+        return porteeLumineuse;
+    }
+
+    public Color getCouleurLumiere() {
+        return couleurLumiere;
+    }
+
     public BufferedImage getImage() {
         return animations[animationActuelle][imageActuelle];
     }
@@ -102,6 +179,24 @@ public class Objet3D {
         }
         this.x = x;
         this.y = y;
+    }
+
+    public void definirLumiere(double intensiteLumineuse, double porteeLumineuse) {
+        definirLumiere(intensiteLumineuse, porteeLumineuse, couleurLumiere);
+    }
+
+    public void definirLumiere(double intensiteLumineuse, double porteeLumineuse,
+            Color couleurLumiere) {
+        if (!Double.isFinite(intensiteLumineuse) || intensiteLumineuse < 0
+                || intensiteLumineuse > 1 || !Double.isFinite(porteeLumineuse)
+                || porteeLumineuse < 0
+                || (intensiteLumineuse > 0
+                        && (porteeLumineuse == 0 || couleurLumiere == null))) {
+            throw new IllegalArgumentException("Les parametres de lumiere sont invalides.");
+        }
+        this.intensiteLumineuse = intensiteLumineuse;
+        this.porteeLumineuse = porteeLumineuse;
+        this.couleurLumiere = couleurLumiere == null ? Color.WHITE : couleurLumiere;
     }
 
     public void actualiser(double deltaSecondes) {

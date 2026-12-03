@@ -38,6 +38,11 @@ final class VerifObjets {
             for (Objet3D autre : objets) {
                 monde.retirerObjet(autre);
             }
+            Objet3D torcheTest = null;
+            if (objet.getIntensiteLumineuse() == 0) {
+                torcheTest = Objet3D.torche(objet.getX(), objet.getY());
+                monde.ajouterObjet(torcheTest);
+            }
             double vueX = Math.floor(objet.getX()) + 0.5;
             double vueY = Math.floor(objet.getY()) + 0.5;
             double angle = Math.atan2(objet.getY() - vueY, objet.getX() - vueX);
@@ -53,10 +58,56 @@ final class VerifObjets {
                 throw new AssertionError("Un objet de la deuxieme salle ne se rend pas.");
             }
             monde.retirerObjet(objet);
+            if (torcheTest != null) {
+                monde.retirerObjet(torcheTest);
+            }
         }
+        verifierNoirSansSource();
+        verifierTamponHauteResolution();
         verifierEchelleObjet();
         verifierTransitionDePorte();
+        verifierOmbresEtPortes();
         System.out.println("Sept objets dans la deuxieme salle, tous rendus.");
+    }
+
+    private static void verifierNoirSansSource() {
+        Room salle = new Room("Sans torche",
+                "########",
+                "#......#",
+                "#......#",
+                "#......#",
+                "########");
+        World monde = new World();
+        monde.ajouterSalle(salle, 0, 0);
+        BufferedImage rendu = new BufferedImage(320, 200, BufferedImage.TYPE_INT_RGB);
+        dessiner(rendu, new Joueur(monde, 2.5, 2.5, 0));
+        if ((rendu.getRGB(280, 80) & 0x00ffffff) != 0) {
+            throw new AssertionError("La salle sans source lumineuse n'est pas noire.");
+        }
+    }
+
+    private static void verifierTamponHauteResolution() {
+        Room salle = new Room("Tampon",
+                "########",
+                "#......#",
+                "#......#",
+                "#......#",
+                "#......#",
+                "########");
+        World monde = new World();
+        monde.ajouterSalle(salle, 0, 0);
+        Objet3D torche = Objet3D.torche(4.5, 2.5);
+        monde.ajouterObjet(torche);
+        Joueur joueur = new Joueur(monde, 2.5, 2.5, 0);
+        CalculMoteur moteur = new CalculMoteur();
+        BufferedImage rendu = new BufferedImage(960, 600, BufferedImage.TYPE_INT_RGB);
+        dessiner(moteur, rendu, joueur);
+        int pixelEclaire = rendu.getRGB(480, 500) & 0x00ffffff;
+        monde.retirerObjet(torche);
+        dessiner(moteur, rendu, joueur);
+        if (pixelEclaire == 0 || (rendu.getRGB(480, 500) & 0x00ffffff) != 0) {
+            throw new AssertionError("Le tampon haute resolution conserve des pixels obsoletes.");
+        }
     }
 
     private static void verifierEchelleObjet() {
@@ -78,7 +129,7 @@ final class VerifObjets {
                 sprite.setRGB(x, y, Color.RED.getRGB());
             }
         }
-        monde.ajouterObjet(new Objet3D(4.5, 4.5, 0.4, 0.8, sprite));
+        monde.ajouterObjet(new Objet3D(4.5, 4.5, 0.4, 0.8, sprite, 1.0, 6.0));
         BufferedImage rendu = new BufferedImage(320, 200, BufferedImage.TYPE_INT_RGB);
         dessiner(rendu, new Joueur(monde, 2.5, 4.5, 0));
         int[] limites = limitesRouges(rendu);
@@ -127,10 +178,60 @@ final class VerifObjets {
         }
     }
 
+    private static void verifierOmbresEtPortes() {
+        Room salleAvecMur = new Room("Mur",
+                "########",
+                "#......#",
+                "#..#...#",
+                "#......#",
+                "########");
+        World mondeAvecMur = new World();
+        mondeAvecMur.ajouterSalle(salleAvecMur, 0, 0);
+        mondeAvecMur.ajouterObjet(Objet3D.torche(2.5, 2.5));
+        CarteLumiere carteMur = new CarteLumiere(mondeAvecMur);
+        if (carteMur.obtenir(2.5, 2.5) == 0
+                || carteMur.obtenirSurSurface(3.0, 2.5) == 0
+                || carteMur.obtenir(4.5, 2.5) != 0) {
+            throw new AssertionError("La lumiere traverse un mur plein.");
+        }
+
+        Room hall = new Room("Hall", "#####", "#...#", "#...D", "#...#", "#####");
+        Room crypte = new Room("Crypte", "#####", "#...#", "D...#", "#...#", "#####");
+        World mondeAvecPorte = new World();
+        mondeAvecPorte.ajouterSalle(hall, 0, 0);
+        mondeAvecPorte.ajouterSalle(crypte, 4, 0);
+        Door porte = mondeAvecPorte.connecter(hall, 4, 2, crypte, 0, 2);
+        Objet3D torche = Objet3D.torche(2.5, 2.5);
+        mondeAvecPorte.ajouterObjet(torche);
+        CarteLumiere cartePorte = new CarteLumiere(mondeAvecPorte);
+        if (cartePorte.obtenir(6.5, 2.5) == 0) {
+            throw new AssertionError("Une porte ouverte ne laisse pas passer la lumiere.");
+        }
+        porte.basculer();
+        cartePorte.actualiser();
+        if (cartePorte.obtenir(6.5, 2.5) != 0) {
+            throw new AssertionError("Une porte fermee laisse passer la lumiere.");
+        }
+        porte.basculer();
+        cartePorte.actualiser();
+        if (cartePorte.obtenir(6.5, 2.5) == 0) {
+            throw new AssertionError("Une porte ouverte ne laisse pas passer la lumiere.");
+        }
+        torche.definirLumiere(0, 0);
+        cartePorte.actualiser();
+        if (cartePorte.obtenir(2.5, 2.5) != 0) {
+            throw new AssertionError("Une source eteinte continue d'eclairer.");
+        }
+    }
+
     private static void dessiner(BufferedImage image, Joueur joueur) {
+        dessiner(new CalculMoteur(), image, joueur);
+    }
+
+    private static void dessiner(CalculMoteur moteur, BufferedImage image, Joueur joueur) {
         Graphics2D graphics = image.createGraphics();
         try {
-            new CalculMoteur().dessiner(graphics,
+            moteur.dessiner(graphics,
                     image.getWidth(), image.getHeight(), joueur);
         } finally {
             graphics.dispose();
