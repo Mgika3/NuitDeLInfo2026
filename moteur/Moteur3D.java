@@ -24,8 +24,8 @@ public class Moteur3D {
     }
 
     private void afficher(World monde) {
-        Room entree = monde.getPremiereSalle();
-        Joueur joueur = new Joueur(entree, 4.5, 2.5, Math.PI / 2.0);
+        Joueur joueur = new Joueur(monde, monde.getXDepart(), monde.getYDepart(),
+                monde.getAngleDepart());
         FenetreJeu jeu = new FenetreJeu(joueur, new CalculMoteur());
         jeu.demarrer();
     }
@@ -45,7 +45,7 @@ public class Moteur3D {
             setFocusable(true);
             installerTouches();
 
-            fenetre = new JFrame("Moteur 3D - Raycasting");
+            fenetre = new JFrame("Labyrinthe 2000 - Raycasting");
             fenetre.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
             fenetre.setContentPane(this);
             fenetre.pack();
@@ -66,6 +66,7 @@ public class Moteur3D {
             double delta = Math.min(0.05, (maintenant - dernierTemps) / 1_000_000_000.0);
             dernierTemps = maintenant;
             joueur.actualiser(delta);
+            joueur.getMonde().actualiserObjets(delta);
             repaint();
         }
 

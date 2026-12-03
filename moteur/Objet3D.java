@@ -1,0 +1,133 @@
+package moteur;
+
+import java.awt.image.BufferedImage;
+
+public class Objet3D {
+    private final double largeur;
+    private final double hauteur;
+    private final double elevation;
+    private final BufferedImage[][] animations;
+    private final double imagesParSeconde;
+    private double x;
+    private double y;
+    private double tempsAnimation;
+    private int animationActuelle;
+    private int imageActuelle;
+
+    public Objet3D(double x, double y, double largeur, double hauteur, BufferedImage image) {
+        this(x, y, largeur, hauteur, 0, image);
+    }
+
+    public Objet3D(double x, double y, double largeur, double hauteur,
+            double elevation, BufferedImage image) {
+        this(x, y, largeur, hauteur, elevation, new BufferedImage[][] { { image } }, 0);
+    }
+
+    public Objet3D(double x, double y, double largeur, double hauteur,
+            BufferedImage[] images, double imagesParSeconde) {
+        this(x, y, largeur, hauteur, 0, new BufferedImage[][] { images }, imagesParSeconde);
+    }
+
+    public Objet3D(double x, double y, double largeur, double hauteur,
+            double elevation, BufferedImage[] images, double imagesParSeconde) {
+        this(x, y, largeur, hauteur, elevation,
+                new BufferedImage[][] { images }, imagesParSeconde);
+    }
+
+    protected Objet3D(double x, double y, double largeur, double hauteur, double elevation,
+            BufferedImage[][] animations, double imagesParSeconde) {
+        if (largeur <= 0 || hauteur <= 0 || animations == null || animations.length == 0
+                || !Double.isFinite(x) || !Double.isFinite(y)
+                || !Double.isFinite(largeur) || !Double.isFinite(hauteur)
+                || !Double.isFinite(elevation) || imagesParSeconde < 0
+                || !Double.isFinite(imagesParSeconde)) {
+            throw new IllegalArgumentException("Dimensions, position ou animation invalides.");
+        }
+        for (BufferedImage[] animation : animations) {
+            if (animation == null || animation.length == 0) {
+                throw new IllegalArgumentException("Une animation doit contenir au moins une image.");
+            }
+            for (BufferedImage frame : animation) {
+                if (frame == null) {
+                    throw new IllegalArgumentException("Une image d'animation ne peut pas etre nulle.");
+                }
+            }
+        }
+        this.x = x;
+        this.y = y;
+        this.largeur = largeur;
+        this.hauteur = hauteur;
+        this.elevation = elevation;
+        this.animations = animations;
+        this.imagesParSeconde = imagesParSeconde;
+    }
+
+    public static Objet3D torche(double x, double y) {
+        return new Objet3D(x, y, 0.32, 0.78,
+                SpriteProcedural.creerTorche(), 9.0);
+    }
+
+    public static Objet3D caisse(double x, double y) {
+        return new Objet3D(x, y, 0.64, 0.62,
+                SpriteProcedural.creerCaisse());
+    }
+
+    public double getX() {
+        return x;
+    }
+
+    public double getY() {
+        return y;
+    }
+
+    public double getLargeur() {
+        return largeur;
+    }
+
+    public double getHauteur() {
+        return hauteur;
+    }
+
+    public double getElevation() {
+        return elevation;
+    }
+
+    public BufferedImage getImage() {
+        return animations[animationActuelle][imageActuelle];
+    }
+
+    public void placerA(double x, double y) {
+        if (!Double.isFinite(x) || !Double.isFinite(y)) {
+            throw new IllegalArgumentException("La position de l'objet doit etre finie.");
+        }
+        this.x = x;
+        this.y = y;
+    }
+
+    public void actualiser(double deltaSecondes) {
+        if (deltaSecondes <= 0 || imagesParSeconde <= 0) {
+            return;
+        }
+        BufferedImage[] images = animations[animationActuelle];
+        if (images.length < 2) {
+            return;
+        }
+        tempsAnimation += deltaSecondes;
+        double dureeImage = 1.0 / imagesParSeconde;
+        while (tempsAnimation >= dureeImage) {
+            tempsAnimation -= dureeImage;
+            imageActuelle = (imageActuelle + 1) % images.length;
+        }
+    }
+
+    protected void definirAnimation(int animation) {
+        if (animation < 0 || animation >= animations.length) {
+            throw new IllegalArgumentException("Animation inconnue.");
+        }
+        if (animationActuelle != animation) {
+            animationActuelle = animation;
+            imageActuelle = 0;
+            tempsAnimation = 0;
+        }
+    }
+}

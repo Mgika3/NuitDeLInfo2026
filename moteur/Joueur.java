@@ -6,20 +6,30 @@ import java.util.Set;
 
 public final class Joueur {
     private final Set<Integer> touches = new HashSet<Integer>();
+    private final World monde;
     private Room salle;
     private double x;
     private double y;
     private double angle;
 
-    public Joueur(Room salle, double x, double y, double angle) {
-        this.salle = salle;
+    public Joueur(World monde, double x, double y, double angle) {
+        if (monde == null) {
+            throw new IllegalArgumentException("Le monde du joueur ne peut pas etre nul.");
+        }
+        this.monde = monde;
         this.x = x;
         this.y = y;
         this.angle = angle;
+        this.salle = monde.getSalleA(x, y, null);
     }
 
     public Room getSalle() {
+        salle = monde.getSalleA(x, y, salle);
         return salle;
+    }
+
+    World getMonde() {
+        return monde;
     }
 
     public double getX() {
@@ -69,7 +79,9 @@ public final class Joueur {
     }
 
     void basculerPorte(Door porte) {
-        if (porte != null) {
+        int caseX = (int) Math.floor(x);
+        int caseY = (int) Math.floor(y);
+        if (porte != null && (!porte.estOuverte() || monde.getPorte(caseX, caseY) != porte)) {
             porte.basculer();
         }
     }
@@ -81,42 +93,37 @@ public final class Joueur {
     private void deplacer(double dx, double dy) {
         double nouveauX = x + dx;
         double nouveauY = y + dy;
-        int caseX = (int) nouveauX;
-        int caseY = (int) nouveauY;
-        char tuile = salle.getTuile(caseX, caseY);
+        int caseX = (int) Math.floor(nouveauX);
+        int caseY = (int) Math.floor(nouveauY);
+        char tuile = monde.getTuile(caseX, caseY);
 
         if (tuile == '#') {
             return;
         }
         if (tuile == 'D') {
-            Door porte = salle.getPorte(caseX, caseY);
-            if ((int) x == caseX && (int) y == caseY) {
+            Door porte = monde.getPorte(caseX, caseY);
+            int ancienneCaseX = (int) Math.floor(x);
+            int ancienneCaseY = (int) Math.floor(y);
+            if (ancienneCaseX == caseX && ancienneCaseY == caseY) {
                 x = nouveauX;
                 y = nouveauY;
+                salle = monde.getSalleA(x, y, salle);
                 return;
             }
             if (porte == null || !porte.estOuverte()) {
                 return;
             }
-            Door.Extremite extremite = porte.getExtremite(salle, caseX, caseY);
             int axeMouvement = dx != 0 ? 0 : 1;
-            if (extremite == null || extremite.axePassage != axeMouvement) {
+            if (porte.getAxePassage() != axeMouvement) {
                 return;
             }
             double ouverture = axeMouvement == 0 ? nouveauY - caseY : nouveauX - caseX;
             if (ouverture < 0.14 || ouverture > 0.86) {
                 return;
             }
-            Door.Extremite autre = porte.getAutreExtremite(salle, caseX, caseY);
-            if (autre == null) {
-                return;
-            }
-            salle = autre.salle;
-            x = autre.x + nouveauX - caseX;
-            y = autre.y + nouveauY - caseY;
-            return;
         }
         x = nouveauX;
         y = nouveauY;
+        salle = monde.getSalleA(x, y, salle);
     }
 }
