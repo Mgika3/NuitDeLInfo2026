@@ -9,7 +9,7 @@ import java.util.Map;
 
 final class CarteLumiere {
     private static final int ECHANTILLONS_PAR_CASE = 3;
-    private static final double FACTEUR_LUMIERE = 1.8;
+    private static final double FACTEUR_LUMIERE = 2.4;
 
     private final World monde;
     private final int origineX;
@@ -19,16 +19,21 @@ final class CarteLumiere {
     private final int[] eclairage;
     private final List<Objet3D> sources = new ArrayList<Objet3D>();
     private final Map<Long, Integer> cacheSurfaces = new HashMap<Long, Integer>();
+    private Objet3D sourceJoueur;
     private long signature = Long.MIN_VALUE;
 
     CarteLumiere(World monde) {
+        this(monde, null);
+    }
+
+    CarteLumiere(World monde, Objet3D sourceJoueur) {
         this.monde = monde;
         origineX = monde.getOrigineX();
         origineY = monde.getOrigineY();
         largeur = Math.max(1, monde.getLargeurMonde() * ECHANTILLONS_PAR_CASE);
         hauteur = Math.max(1, monde.getHauteurMonde() * ECHANTILLONS_PAR_CASE);
         eclairage = new int[largeur * hauteur];
-        actualiser();
+        actualiser(sourceJoueur);
     }
 
     boolean convientA(World monde) {
@@ -39,22 +44,18 @@ final class CarteLumiere {
     }
 
     void actualiser() {
+        actualiser(sourceJoueur);
+    }
+
+    void actualiser(Objet3D sourceJoueur) {
+        this.sourceJoueur = sourceJoueur;
         sources.clear();
         long nouvelleSignature = 0xcbf29ce484222325L;
         for (Objet3D objet : monde.getObjets()) {
-            if (objet.getIntensiteLumineuse() > 0 && objet.getPorteeLumineuse() > 0) {
-                sources.add(objet);
-                nouvelleSignature = melanger(nouvelleSignature,
-                        Double.doubleToLongBits(objet.getX()));
-                nouvelleSignature = melanger(nouvelleSignature,
-                        Double.doubleToLongBits(objet.getY()));
-                nouvelleSignature = melanger(nouvelleSignature,
-                        Double.doubleToLongBits(objet.getIntensiteLumineuse()));
-                nouvelleSignature = melanger(nouvelleSignature,
-                        Double.doubleToLongBits(objet.getPorteeLumineuse()));
-                nouvelleSignature = melanger(nouvelleSignature,
-                        objet.getCouleurLumiere().getRGB());
-            }
+            nouvelleSignature = ajouterSource(objet, nouvelleSignature);
+        }
+        if (sourceJoueur != null && !monde.getObjets().contains(sourceJoueur)) {
+            nouvelleSignature = ajouterSource(sourceJoueur, nouvelleSignature);
         }
         for (int y = origineY; y < origineY + monde.getHauteurMonde(); y++) {
             for (int x = origineX; x < origineX + monde.getLargeurMonde(); x++) {
@@ -66,6 +67,10 @@ final class CarteLumiere {
                     nouvelleSignature = melanger(nouvelleSignature,
                             (((long) x << 32) ^ (y & 0xffffffffL))
                                     ^ (porte != null && porte.estOuverte() ? 1 : 0));
+                    if (porte != null) {
+                        nouvelleSignature = melanger(nouvelleSignature,
+                                Double.doubleToLongBits(porte.getCentreOuverture()));
+                    }
                 }
             }
         }
@@ -80,9 +85,24 @@ final class CarteLumiere {
         }
     }
 
+    private long ajouterSource(Objet3D objet, long signatureSources) {
+        if (objet.getIntensiteLumineuse() <= 0 || objet.getPorteeLumineuse() <= 0
+                || estDansSalleNoire(objet.getX(), objet.getY())) {
+            return signatureSources;
+        }
+        sources.add(objet);
+        signatureSources = melanger(signatureSources, Double.doubleToLongBits(objet.getX()));
+        signatureSources = melanger(signatureSources, Double.doubleToLongBits(objet.getY()));
+        signatureSources = melanger(signatureSources,
+                Double.doubleToLongBits(objet.getIntensiteLumineuse()));
+        signatureSources = melanger(signatureSources,
+                Double.doubleToLongBits(objet.getPorteeLumineuse()));
+        return melanger(signatureSources, objet.getCouleurLumiere().getRGB());
+    }
+
     int obtenir(double x, double y) {
         int tuile = monde.getTuile((int) Math.floor(x), (int) Math.floor(y));
-        if (tuile == '#' || estPorteFermee(x, y)) {
+        if (tuile == '#' || estPorteFermee(x, y) || estDansSalleNoire(x, y)) {
             return 0;
         }
         double gx = (x - origineX) * ECHANTILLONS_PAR_CASE - 0.5;
@@ -106,6 +126,9 @@ final class CarteLumiere {
     }
 
     int obtenirSurSurface(double x, double y) {
+        if (estDansSalleNoire(x, y)) {
+            return 0;
+        }
         int discretX = (int) Math.floor(x * 2.0);
         int discretY = (int) Math.floor(y * 2.0);
         long cle = ((long) discretX << 32) ^ (discretY & 0xffffffffL);
@@ -145,7 +168,7 @@ final class CarteLumiere {
             for (int gx = debutX; gx < finX; gx++) {
                 double x = origineX + (gx + 0.5) / ECHANTILLONS_PAR_CASE;
                 int tuile = monde.getTuile((int) Math.floor(x), (int) Math.floor(y));
-                if (tuile == '#' || estPorteFermee(x, y)) {
+                if (tuile == '#' || estPorteFermee(x, y) || estDansSalleNoire(x, y)) {
                     continue;
                 }
                 double contribution = contribution(source, x, y);
@@ -237,6 +260,9 @@ final class CarteLumiere {
         if (tuile == '#') {
             return true;
         }
+        if (estDansSalleNoire(x + 0.5, y + 0.5)) {
+            return true;
+        }
         if (tuile != 'D') {
             return false;
         }
@@ -249,7 +275,9 @@ final class CarteLumiere {
                 : Math.abs(directionY) >= Math.abs(directionX);
         double positionOuverture = porte.getAxePassage() == 0
                 ? pointY - Math.floor(pointY) : pointX - Math.floor(pointX);
-        return !axeCorrect || positionOuverture < 0.14 || positionOuverture > 0.86;
+        return !axeCorrect
+                || positionOuverture < porte.getBordOuvertureInferieur()
+                || positionOuverture > porte.getBordOuvertureSuperieur();
     }
 
     private boolean estPorteFermee(double x, double y) {
@@ -258,6 +286,11 @@ final class CarteLumiere {
         }
         Door porte = monde.getPorte((int) Math.floor(x), (int) Math.floor(y));
         return porte == null || !porte.estOuverte();
+    }
+
+    private boolean estDansSalleNoire(double x, double y) {
+        Room salle = monde.getSalleA(x, y, null);
+        return salle != null && salle.getTheme() == Room.Theme.DANS_LE_NOIR;
     }
 
     private int interpoler(int[] valeurs, int c1, int c2, int c3, int c4,

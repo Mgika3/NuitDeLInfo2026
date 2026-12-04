@@ -3,6 +3,8 @@ package moteur;
 import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
 import javax.swing.InputMap;
@@ -37,6 +39,7 @@ public class Moteur3D {
         private final Timer minuterie;
         private long dernierTemps;
         private boolean porteDejaBasculee;
+        private boolean torcheDejaBasculee;
 
         private FenetreJeu(Joueur joueur, CalculMoteur moteur) {
             this.joueur = joueur;
@@ -44,6 +47,18 @@ public class Moteur3D {
             setPreferredSize(new Dimension(960, 600));
             setFocusable(true);
             installerTouches();
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent event) {
+                    if (event.getButton() == MouseEvent.BUTTON1) {
+                        moteur.tirer(joueur);
+                        repaint();
+                    } else if (event.getButton() == MouseEvent.BUTTON3) {
+                        joueur.tirerRocket(moteur.porteDevant(joueur, 12.0));
+                        repaint();
+                    }
+                }
+            });
 
             fenetre = new JFrame("Labyrinthe 2000 - Raycasting");
             fenetre.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -66,7 +81,8 @@ public class Moteur3D {
             double delta = Math.min(0.05, (maintenant - dernierTemps) / 1_000_000_000.0);
             dernierTemps = maintenant;
             joueur.actualiser(delta);
-            joueur.getMonde().actualiserObjets(delta);
+            joueur.getMonde().actualiserObjets(delta, joueur);
+            moteur.actualiser(delta);
             repaint();
         }
 
@@ -84,6 +100,20 @@ public class Moteur3D {
             }
             entrees.put(KeyStroke.getKeyStroke(KeyEvent.VK_E, 0), "porte");
             entrees.put(KeyStroke.getKeyStroke(KeyEvent.VK_E, 0, true), "porte-relachee");
+            entrees.put(KeyStroke.getKeyStroke(KeyEvent.VK_F, 0), "torche");
+            entrees.put(KeyStroke.getKeyStroke(KeyEvent.VK_F, 0, true), "torche-relachee");
+            for (int reponse = 1; reponse <= 4; reponse++) {
+                final int valeur = reponse;
+                String action = "reponse-enigme-" + reponse;
+                entrees.put(KeyStroke.getKeyStroke(KeyEvent.VK_0 + reponse, 0), action);
+                actions.put(action, new AbstractAction() {
+                    @Override
+                    public void actionPerformed(ActionEvent event) {
+                        joueur.repondreEnigme(valeur);
+                        repaint();
+                    }
+                });
+            }
             actions.put("porte", new AbstractAction() {
                 @Override
                 public void actionPerformed(ActionEvent event) {
@@ -97,6 +127,22 @@ public class Moteur3D {
                 @Override
                 public void actionPerformed(ActionEvent event) {
                     porteDejaBasculee = false;
+                }
+            });
+            actions.put("torche", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent event) {
+                    if (!torcheDejaBasculee) {
+                        joueur.basculerTorche();
+                        torcheDejaBasculee = true;
+                        repaint();
+                    }
+                }
+            });
+            actions.put("torche-relachee", new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent event) {
+                    torcheDejaBasculee = false;
                 }
             });
         }

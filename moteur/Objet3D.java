@@ -123,18 +123,69 @@ public class Objet3D {
     }
 
     public static Objet3D torche(double x, double y) {
-        return torche(x, y, 1.0);
+        return torche(x, y, 0.8, 5.0);
     }
 
     public static Objet3D torche(double x, double y, double intensiteLumineuse) {
+        return torche(x, y, intensiteLumineuse, 5.0);
+    }
+
+    public static Objet3D torche(double x, double y, double intensiteLumineuse,
+            double porteeLumineuse) {
         return new Objet3D(x, y, 0.32, 0.78,
-                SpriteProcedural.creerTorche(), 9.0, intensiteLumineuse, 6.0,
+                SpriteProcedural.creerTorche(), 9.0, intensiteLumineuse, porteeLumineuse,
                 new Color(255, 190, 118));
     }
 
     public static Objet3D caisse(double x, double y) {
         return new Objet3D(x, y, 0.64, 0.62,
                 SpriteProcedural.creerCaisse());
+    }
+
+    public static Objet3D television(double x, double y) {
+        return new Objet3D(x, y, 0.92, 0.8, SpriteProcedural.creerTelevision(),
+                0.32, 4.0, new Color(101, 183, 255));
+    }
+
+    public static Objet3D ordinateurPortable(double x, double y) {
+        return new Objet3D(x, y, 0.76, 0.66,
+                SpriteProcedural.creerOrdinateurPortable(),
+                0.2, 3.0, new Color(103, 191, 255));
+    }
+
+    public static Objet3D smartphone(double x, double y) {
+        return new Objet3D(x, y, 0.34, 0.56, SpriteProcedural.creerSmartphone(),
+                0.12, 1.8, new Color(112, 199, 255));
+    }
+
+    public static Objet3D consoleJeu(double x, double y) {
+        return new Objet3D(x, y, 0.72, 0.5,
+                SpriteProcedural.creerConsoleJeu());
+    }
+
+    public static Objet3D enceinte(double x, double y) {
+        return new Objet3D(x, y, 0.4, 0.78,
+                SpriteProcedural.creerEnceinte());
+    }
+
+    public static Objet3D sapinNoel(double x, double y) {
+        return new Objet3D(x, y, 0.72, 1.0, SpriteProcedural.creerSapinNoel(),
+                0.22, 3.2, new Color(255, 104, 35));
+    }
+
+    public static Objet3D cadeauNoel(double x, double y, Color couleurRuban) {
+        return new Objet3D(x, y, 0.56, 0.5,
+                SpriteProcedural.creerCadeauNoel(couleurRuban));
+    }
+
+    public static Objet3D bonhommeNeige(double x, double y) {
+        return new Objet3D(x, y, 0.62, 0.92,
+                SpriteProcedural.creerBonhommeNeige());
+    }
+
+    public static Objet3D guirlandeNoel(double x, double y) {
+        return new Objet3D(x, y, 1.05, 0.58, SpriteProcedural.creerGuirlandeNoel(),
+                0.16, 2.8, new Color(255, 44, 190));
     }
 
     public double getX() {
